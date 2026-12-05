@@ -1,0 +1,7 @@
+__pycache__/
+.ruff_cache/
+*.py[cod]
+/node_modules/
+/tests/browser/*.png
+/results/short/DONE
+/results/short/*.log

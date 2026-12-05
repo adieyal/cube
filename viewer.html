@@ -1,0 +1,1450 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cube Playback</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg-0: #07080a;
+    --bg-1: #16181d;
+    --glass: rgba(22, 24, 30, 0.62);
+    --glass-strong: rgba(28, 30, 38, 0.82);
+    --line: rgba(255, 255, 255, 0.08);
+    --line-strong: rgba(255, 255, 255, 0.14);
+    --text: #e8eaef;
+    --text-dim: #8a8f9c;
+    --text-faint: #565b66;
+    --accent: #7fb2ff;
+    --accent-soft: rgba(127, 178, 255, 0.16);
+    --ok: #5fd39a;
+    --bad: #ff6b6b;
+    --radius: 14px;
+    --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --sans: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  body {
+    background: radial-gradient(ellipse 80% 70% at 50% 42%, #23262d 0%, var(--bg-1) 38%, var(--bg-0) 100%);
+    color: var(--text);
+    font: 13px/1.45 var(--sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  #stage { position: fixed; inset: 0; }
+  #stage canvas { display: block; outline: none; }
+
+  .panel {
+    position: fixed;
+    background: var(--glass);
+    backdrop-filter: blur(18px) saturate(140%);
+    -webkit-backdrop-filter: blur(18px) saturate(140%);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  }
+  #inputs { top: 16px; left: 16px; width: 300px; padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+  #sequence { top: 16px; right: 16px; bottom: 104px; width: 300px; display: flex; flex-direction: column; overflow: hidden; }
+  #transport {
+    left: 50%; bottom: 16px; transform: translateX(-50%);
+    width: min(760px, calc(100vw - 32px));
+    padding: 12px 16px; display: flex; align-items: center; gap: 14px;
+  }
+
+  h1 { margin: 0; font-size: 14px; font-weight: 600; letter-spacing: 0.02em; display: flex; align-items: center; gap: 8px; }
+  h1 .dot { width: 8px; height: 8px; border-radius: 2px; background: linear-gradient(135deg, #ff5a4f, #ffb020 50%, #37c46b); }
+  .sub { color: var(--text-dim); font-size: 12px; margin-top: -6px; }
+
+  label.field { display: flex; flex-direction: column; gap: 6px; }
+  .field-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: space-between; }
+  .field-head span { font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-dim); }
+  textarea {
+    width: 100%; resize: vertical; min-height: 64px;
+    background: rgba(0, 0, 0, 0.28); color: var(--text);
+    border: 1px solid var(--line); border-radius: 10px;
+    padding: 9px 11px; font: 12.5px/1.55 var(--mono);
+    outline: none; transition: border-color 0.15s, background 0.15s;
+  }
+  textarea:focus { border-color: rgba(127, 178, 255, 0.5); background: rgba(0, 0, 0, 0.38); }
+  textarea::placeholder { color: var(--text-faint); }
+  #solutionInput { min-height: 120px; }
+
+  button {
+    font: 500 12px var(--sans); color: var(--text);
+    background: rgba(255, 255, 255, 0.06); border: 1px solid var(--line);
+    border-radius: 8px; padding: 6px 11px; cursor: pointer;
+    transition: background 0.15s, border-color 0.15s, transform 0.08s;
+  }
+  button:hover { background: rgba(255, 255, 255, 0.1); border-color: var(--line-strong); }
+  button:active { transform: translateY(1px); }
+  button:disabled { opacity: 0.35; cursor: default; }
+  button.small { padding: 3px 8px; font-size: 11px; }
+  button.primary { background: var(--accent); color: #0b1220; border-color: transparent; font-weight: 600; padding: 8px 12px; }
+  button.primary:hover { background: #99c2ff; }
+  .row { display: flex; gap: 6px; }
+  #error { color: var(--bad); font-size: 12px; min-height: 0; }
+  #error:empty { display: none; }
+
+  .seq-head { padding: 16px 18px 10px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: baseline; }
+  .seq-head h2 { margin: 0; font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-dim); }
+  #seqTotal { font: 11px var(--mono); color: var(--text-faint); }
+  #seqBody { overflow-y: auto; padding: 6px 12px 16px; flex: 1; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,0.12) transparent; }
+  .empty { color: var(--text-faint); padding: 18px 6px; font-size: 12px; }
+  .section { margin-top: 12px; }
+  .section-title { display: flex; justify-content: space-between; padding: 0 6px 6px; font-size: 12px; font-weight: 600; }
+  .count { font: 11px var(--mono); color: var(--text-faint); font-weight: 400; }
+  .phase { border-left: 2px solid var(--line); margin: 6px 0 10px 6px; padding-left: 10px; }
+  .phase.active { border-left-color: var(--accent); }
+  .phase-title { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--text-dim); padding: 2px 0 4px; }
+  .moves { display: flex; flex-wrap: wrap; gap: 2px; font: 12.5px/1 var(--mono); }
+  .mv {
+    padding: 4px 5px; border-radius: 5px; cursor: pointer; color: var(--text-faint);
+    min-width: 26px; text-align: center; transition: background 0.12s, color 0.12s;
+  }
+  .mv:hover { background: rgba(255, 255, 255, 0.07); color: var(--text); }
+  .mv.done { color: var(--text); }
+  .mv.current { background: var(--accent-soft); color: var(--accent); box-shadow: inset 0 0 0 1px rgba(127, 178, 255, 0.45); }
+
+  .tbtns { display: flex; gap: 4px; }
+  .ibtn { width: 34px; height: 34px; padding: 0; display: grid; place-items: center; border-radius: 9px; }
+  .ibtn svg { width: 16px; height: 16px; fill: currentColor; }
+  .ibtn.play { width: 40px; height: 40px; border-radius: 50%; background: var(--text); color: #111; border-color: transparent; }
+  .ibtn.play:hover { background: #fff; }
+  .scrub { flex: 1; display: flex; flex-direction: column; gap: 5px; min-width: 120px; }
+  .scrub-meta { display: flex; justify-content: space-between; font: 11px var(--mono); color: var(--text-dim); }
+  #status { font-weight: 600; }
+  #status.ok { color: var(--ok); }
+  #status.bad { color: var(--bad); }
+  .speed { display: flex; flex-direction: column; gap: 5px; width: 110px; }
+  .speed .scrub-meta span:first-child { text-transform: uppercase; letter-spacing: 0.08em; font-family: var(--sans); font-size: 10px; }
+
+  input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 16px; background: transparent; margin: 0; cursor: pointer; }
+  input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--accent) var(--fill, 0%), rgba(255,255,255,0.12) var(--fill, 0%)); }
+  input[type=range]::-moz-range-track { height: 4px; border-radius: 2px; background: rgba(255,255,255,0.12); }
+  input[type=range]::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--accent); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%; background: #fff; border: none; box-shadow: 0 1px 4px rgba(0,0,0,0.5); }
+  input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: #fff; border: none; }
+  input[type=range]:disabled { opacity: 0.35; cursor: default; }
+
+  input[type=range]:focus-visible { outline: none; }
+  input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--accent-soft), 0 1px 4px rgba(0,0,0,0.5); }
+  .pad { display: flex; flex-wrap: wrap; gap: 6px; }
+  .pad-group { display: flex; gap: 3px; flex: 1 1 auto; }
+  .pad-group.faces { flex-basis: 100%; }
+  .pad button { flex: 1; padding: 6px 0; font: 600 12px var(--mono); }
+  .pad-hint { font: 11px/1.5 var(--mono); color: var(--text-faint); margin-top: -4px; }
+  .hint { font: 11px/1.9 var(--mono); color: var(--text-faint); border-top: 1px solid var(--line); padding-top: 10px; }
+  .hint kbd { font: inherit; padding: 1px 5px; border: 1px solid var(--line); border-radius: 4px; color: var(--text-dim); }
+  /* Experiments tab: swaps the Sequence panel body */
+  #sequence [hidden] { display: none !important; }
+  #sequence.exp { width: 360px; }
+  #sequence.exp #seqTotal { display: none; }
+  .tabs { display: flex; gap: 4px; }
+  .tab { background: none; border-color: transparent; padding: 2px 8px; font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-faint); }
+  .tab.active { color: var(--text); background: rgba(255, 255, 255, 0.06); border-color: var(--line); }
+  #expBody { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 12px 14px 16px; display: flex; flex-direction: column; gap: 14px; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,0.12) transparent; }
+  .exp-load { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .filebtn { font: 500 11px var(--sans); background: rgba(255, 255, 255, 0.06); border: 1px solid var(--line); border-radius: 8px; padding: 4px 9px; cursor: pointer; }
+  .filebtn:hover { background: rgba(255, 255, 255, 0.1); border-color: var(--line-strong); }
+  .filebtn input { display: none; }
+  .exp-hint { color: var(--text-faint); font-size: 11.5px; min-width: 0; overflow-wrap: anywhere; }
+  #expError { color: var(--bad); font-size: 12px; }
+  #expError:empty { display: none; }
+  #expContent { display: flex; flex-direction: column; gap: 14px; }
+  .exp-meta { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 0; font-size: 12px; }
+  .exp-meta dt { color: var(--text-dim); }
+  .exp-meta dd { margin: 0; font-family: var(--mono); font-size: 11.5px; overflow-wrap: anywhere; min-width: 0; }
+  .exp-title { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; margin-bottom: 6px; }
+  .exp-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-bottom: 8px; }
+  .exp-stats div { display: flex; flex-direction: column; font: 600 12.5px var(--mono); }
+  .exp-stats span { font: 500 10px var(--sans); text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-dim); }
+  .exp-sec svg { display: block; width: 100%; height: auto; }
+  .exp-axis { display: flex; justify-content: space-between; font: 10.5px var(--mono); color: var(--text-faint); margin-top: 2px; }
+  .badge { font: 600 10.5px var(--sans); color: var(--bad); background: rgba(255, 107, 107, 0.12); border: 1px solid rgba(255, 107, 107, 0.4); border-radius: 5px; padding: 1px 6px; white-space: nowrap; }
+  .badge.ok { color: var(--ok); background: rgba(95, 211, 154, 0.1); border-color: rgba(95, 211, 154, 0.35); }
+  .exp-grid { display: grid; grid-template-columns: 32px 1fr 1fr 44px 118px; align-items: center; gap: 4px; padding: 0 6px; }
+  .exp-thead button { background: none; border: none; padding: 4px 0; text-align: left; font: 500 10.5px var(--sans); text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-dim); }
+  .exp-thead button.sorted { color: var(--accent); }
+  .exp-thead button.sorted::after { content: " ↓"; }
+  .exp-thead button.sorted.asc::after { content: " ↑"; }
+  .exp-rows { max-height: clamp(150px, 30vh, 300px); overflow-y: auto; border-top: 1px solid var(--line); scrollbar-width: thin; scrollbar-color: rgba(255,255,255,0.12) transparent; }
+  .exp-row { height: 26px; font: 12px var(--mono); color: var(--text-dim); cursor: pointer; border-radius: 6px; }
+  .exp-row .badge { justify-self: start; font-size: 10px; }
+  #expHist rect { fill: var(--accent); opacity: 0.75; }
+  #expChart .line { fill: none; stroke: var(--accent); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+  #expChart .mark-line { stroke: var(--text-dim); stroke-width: 1; stroke-dasharray: 2 2; vector-effect: non-scaling-stroke; }
+  #expChart .mark { fill: var(--text); }
+  .exp-row:hover { background: rgba(255, 255, 255, 0.06); color: var(--text); }
+  .exp-row.selected { background: var(--accent-soft); color: var(--accent); }
+  .exp-pos { font: 11px var(--mono); color: var(--text-dim); margin-top: 4px; }
+  #expError { white-space: pre-line; }
+  .exp-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .exp-chips:empty { display: none; }
+  .exp-chip { display: inline-flex; align-items: center; max-width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 8px; background: rgba(255, 255, 255, 0.03); }
+  .exp-chip.focused { border-color: var(--line-strong); background: rgba(255, 255, 255, 0.09); }
+  .exp-chip button { background: none; border: none; border-radius: 8px; font: 11px var(--mono); color: var(--text-dim); }
+  .exp-chip.focused button { color: var(--text); }
+  .exp-chip-focus { display: inline-flex; align-items: center; gap: 6px; min-width: 0; padding: 3px 4px 3px 8px; }
+  .exp-chip-focus span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .exp-chip-x { padding: 3px 7px 3px 3px; }
+  .exp-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+  #expCompare { display: flex; flex-direction: column; gap: 14px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+  .exp-cmp { width: 100%; border-collapse: collapse; table-layout: fixed; font: 11px var(--mono); }
+  .exp-cmp th { font: 500 9.5px var(--sans); text-transform: uppercase; letter-spacing: 0.02em; color: var(--text-dim); text-align: right; padding: 3px 1px; width: 39px; }
+  .exp-cmp td { text-align: right; padding: 3px 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .exp-cmp th:first-child, .exp-cmp td:first-child { text-align: left; }
+  .exp-cmp th:first-child { width: auto; }
+  .exp-cmp th:nth-child(2) { width: 24px; }
+  .exp-cmp th:nth-child(8) { width: 14px; }
+  .exp-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font: 11px var(--mono); color: var(--text-dim); margin-top: 4px; }
+  .exp-legend span { display: inline-flex; align-items: center; gap: 5px; }
+  #expMeans polyline { fill: none; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+  .exp-pick { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-dim); margin-bottom: 6px; }
+  .exp-pick select { flex: 1; min-width: 0; font: 11px var(--mono); color: var(--text); background: var(--bg-1); border: 1px solid var(--line); border-radius: 6px; padding: 3px 4px; }
+  .exp-h2h-note { font-size: 12px; color: var(--text-dim); margin-bottom: 6px; }
+  .exp-top { display: grid; grid-template-columns: 40px 1fr 1fr 64px; gap: 2px 4px; align-items: center; font: 11.5px var(--mono); color: var(--text-dim); }
+  .exp-top .head { font: 500 10px var(--sans); text-transform: uppercase; letter-spacing: 0.06em; }
+  .exp-top button { padding: 2px 6px; font: 11.5px var(--mono); text-align: left; background: none; }
+  .exp-top span:nth-child(4n) { text-align: right; }
+  @media (max-width: 900px) {
+    #inputs { width: auto; right: 16px; }
+    #sequence { top: auto; left: 16px; right: 16px; width: auto; bottom: 104px; height: 22vh; }
+    #sequence.exp { width: auto; }
+    .exp-rows { max-height: none; }
+    #inputs textarea { min-height: 44px; }
+    #solutionInput { min-height: 60px; }
+    .hint { display: none; }
+  }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+
+<section id="inputs" class="panel">
+  <h1><span class="dot"></span>Cube Playback</h1>
+  <div class="sub" id="sizeLabel"></div>
+  <label class="field">
+    <div class="field-head"><span>Scramble</span>
+      <div class="row">
+        <button type="button" class="small" id="applyBtn">Apply</button>
+        <button type="button" class="small" id="generateBtn">Generate</button>
+        <button type="button" class="small" id="copyBtn">Copy</button>
+        <button type="button" class="small" id="resetBtn" title="Reset cube and history; keeps the text">Reset</button>
+      </div>
+    </div>
+    <textarea id="scrambleInput" spellcheck="false" placeholder="R U R' F2 D L2 B' …"></textarea>
+  </label>
+  <label class="field">
+    <div class="field-head"><span>Solution</span></div>
+    <textarea id="solutionInput" spellcheck="false" placeholder="cross: D R' F2 D'&#10;f2l 1: U R U' R'&#10;… or a plain move list"></textarea>
+  </label>
+  <button type="button" class="primary" id="loadBtn">Load</button>
+  <div id="error" role="alert"></div>
+  <div class="pad" id="movePad">
+    <div class="pad-group faces"><button type="button" data-move="U">U</button><button type="button" data-move="D">D</button><button type="button" data-move="L">L</button><button type="button" data-move="R">R</button><button type="button" data-move="F">F</button><button type="button" data-move="B">B</button></div>
+    <div class="pad-group"><button type="button" data-move="M">M</button><button type="button" data-move="E">E</button><button type="button" data-move="S">S</button></div>
+    <div class="pad-group"><button type="button" data-move="x">x</button><button type="button" data-move="y">y</button><button type="button" data-move="z">z</button></div>
+  </div>
+  <div class="pad-hint">click turn · shift-click prime · alt-click half turn</div>
+  <div class="hint"><kbd>Space</kbd> play · <kbd>←</kbd><kbd>→</kbd> step · <kbd>Home</kbd><kbd>End</kbd> jump<br><kbd>u d l r f b m e s x y z</kbd> turn · <kbd>⇧</kbd> prime · <kbd>2</kbd> then key half<br>drag to orbit · scroll to zoom</div>
+</section>
+
+<aside id="sequence" class="panel">
+  <div class="seq-head">
+    <div class="tabs" role="tablist"><button type="button" class="tab active" id="tabSeq" role="tab">Sequence</button><button type="button" class="tab" id="tabExp" role="tab">Experiments</button></div>
+    <span id="seqTotal"></span>
+  </div>
+  <div id="seqBody"></div>
+  <div id="expBody" hidden>
+    <div class="exp-load">
+      <label class="filebtn">Open results…<input type="file" id="expFile" accept=".json,application/json" multiple></label>
+      <span class="exp-hint" id="expName">or drop a results JSON on the page</span>
+    </div>
+    <div class="exp-chips" id="expChips"></div>
+    <div id="expError" role="alert"></div>
+    <div id="expCompare" hidden>
+      <div class="exp-sec">
+        <div class="exp-title"><span>Comparison</span></div>
+        <table class="exp-cmp" id="expCmp"></table>
+      </div>
+      <div class="exp-sec">
+        <div class="exp-title"><span>Distributions of final scores</span></div>
+        <svg id="expBoxes" viewBox="0 0 300 30" aria-label="Box plots of final scores"></svg>
+        <div class="exp-axis"><span id="expBoxMin"></span><span id="expBoxMax"></span></div>
+      </div>
+      <div class="exp-sec">
+        <div class="exp-title"><span>Mean score per move</span><span class="exp-axis" id="expMeansRange"></span></div>
+        <svg id="expMeans" viewBox="0 0 300 90" aria-label="Mean score per move"></svg>
+        <div class="exp-axis"><span>0</span><span id="expMeansMax"></span></div>
+        <div class="exp-legend" id="expLegend"></div>
+      </div>
+      <div class="exp-sec">
+        <div class="exp-title"><span>Head-to-head</span></div>
+        <div class="exp-pick">A <select id="expA"></select> B <select id="expB"></select></div>
+        <div class="exp-h2h-note" id="expPairs"></div>
+        <div class="exp-stats" id="expH2HStats"></div>
+        <div class="exp-top" id="expTop"></div>
+      </div>
+    </div>
+    <div id="expContent" hidden>
+      <dl class="exp-meta" id="expMeta"></dl>
+      <div class="exp-sec">
+        <div class="exp-title"><span>Final scores</span></div>
+        <div class="exp-stats" id="expStats"></div>
+        <svg id="expHist" viewBox="0 0 300 60" aria-label="Histogram of final scores"></svg>
+        <div class="exp-axis"><span id="expHistMin"></span><span id="expHistMax"></span></div>
+      </div>
+      <div class="exp-sec" id="expAttempt" hidden>
+        <div class="exp-title"><span id="expAttemptTitle"></span><span class="badge" id="expBadge"></span></div>
+        <svg id="expChart" viewBox="0 0 300 90" aria-label="Score over moves"></svg>
+        <div class="exp-pos" id="expPos"></div>
+      </div>
+      <div class="exp-sec">
+        <div class="exp-grid exp-thead" id="expHead"><button type="button" data-key="index">#</button><button type="button" data-key="final">Final</button><button type="button" data-key="best">Best</button><button type="button" data-key="n">Moves</button><span></span></div>
+        <div class="exp-rows" id="expRows"></div>
+      </div>
+    </div>
+  </div>
+</aside>
+
+<div id="transport" class="panel">
+  <div class="tbtns">
+    <button type="button" class="ibtn" id="startBtn" title="Jump to start (Home)"><svg viewBox="0 0 16 16"><path d="M3 2h2v12H3zM14 2v12L6 8z"/></svg></button>
+    <button type="button" class="ibtn" id="backBtn" title="Step back (←)"><svg viewBox="0 0 16 16"><path d="M12 2v12L4 8z"/></svg></button>
+    <button type="button" class="ibtn play" id="playBtn" title="Play / pause (Space)"><svg viewBox="0 0 16 16" id="playIcon"><path d="M4 2l10 6-10 6z"/></svg></button>
+    <button type="button" class="ibtn" id="fwdBtn" title="Step forward (→)"><svg viewBox="0 0 16 16"><path d="M4 2v12l8-6z"/></svg></button>
+    <button type="button" class="ibtn" id="endBtn" title="Jump to end (End)"><svg viewBox="0 0 16 16"><path d="M2 2v12l8-6zM11 2h2v12h-2z"/></svg></button>
+  </div>
+  <div class="scrub">
+    <input type="range" id="scrubber" min="0" max="0" value="0" step="1" aria-label="Position">
+    <div class="scrub-meta"><span id="posLabel">—</span><span id="status"></span></div>
+  </div>
+  <div class="speed">
+    <input type="range" id="speed" min="0.5" max="8" step="0.25" value="2.5" aria-label="Speed">
+    <div class="scrub-meta"><span>Speed</span><span id="speedLabel"></span></div>
+  </div>
+</div>
+
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+// ==== CUBE LOGIC BEGIN ====
+// Pure cube logic: no DOM, no three.js. Every function takes the cube size N.
+// Coordinates are integers in steps of 2 from -(N-1) to N-1 on each axis
+// (x = R, y = U, z = F). A state is a list of stickers {p, n, c}: the cubie
+// position, the outward normal, and the colour index (index into FACE_ORDER).
+
+const FACES = {
+  U: { axis: 1, sign: 1 }, D: { axis: 1, sign: -1 },
+  R: { axis: 0, sign: 1 }, L: { axis: 0, sign: -1 },
+  F: { axis: 2, sign: 1 }, B: { axis: 2, sign: -1 },
+};
+const FACE_ORDER = ['U', 'R', 'F', 'D', 'L', 'B'];
+const SUFFIX_TURNS = { '': 1, "'": -1, '2': 2, "2'": -2 };
+const SLICE_FACE = { M: 'L', E: 'D', S: 'F' };
+const ROTATION_FACE = { x: 'R', y: 'U', z: 'F' };
+
+function range(from, to) {
+  const out = [];
+  for (let i = from; i <= to; i++) out.push(i);
+  return out;
+}
+
+function solvedState(N) {
+  const m = N - 1;
+  const stickers = [];
+  FACE_ORDER.forEach((face, color) => {
+    const { axis, sign } = FACES[face];
+    const [i, j] = [0, 1, 2].filter((k) => k !== axis);
+    const n = [0, 0, 0];
+    n[axis] = sign;
+    for (let a = -m; a <= m; a += 2) {
+      for (let b = -m; b <= m; b += 2) {
+        const p = [0, 0, 0];
+        p[axis] = sign * m;
+        p[i] = a;
+        p[j] = b;
+        stickers.push({ p, n: n.slice(), c: color });
+      }
+    }
+  });
+  return stickers;
+}
+
+// Rotate an integer vector by t quarter turns counter-clockwise about +axis.
+function rotateVec(v, axis, t) {
+  let [x, y, z] = v;
+  for (let k = 0; k < ((t % 4) + 4) % 4; k++) {
+    if (axis === 0) [y, z] = [-z, y];
+    else if (axis === 1) [x, z] = [z, -x];
+    else [x, y] = [-y, x];
+  }
+  return [x, y, z];
+}
+
+// Quarter turns about the positive axis for a move (clockwise face turn = negative).
+function moveTurns(move) {
+  return -move.q * FACES[move.face].sign;
+}
+
+// Layer number (1 = outermost) of a coordinate, counted from the move's face.
+function layerOf(coord, face, N) {
+  return (N - 1 - coord * FACES[face].sign) / 2 + 1;
+}
+
+function applyMove(state, move, N) {
+  const { axis } = FACES[move.face];
+  const t = moveTurns(move);
+  return state.map((s) =>
+    move.layers.includes(layerOf(s.p[axis], move.face, N))
+      ? { p: rotateVec(s.p, axis, t), n: rotateVec(s.n, axis, t), c: s.c }
+      : s);
+}
+
+function applyMoves(state, moves, N) {
+  return moves.reduce((st, m) => applyMove(st, m, N), state);
+}
+
+function invertMove(move) {
+  return { ...move, q: -move.q };
+}
+
+function invertSequence(moves) {
+  return moves.slice().reverse().map(invertMove);
+}
+
+// Solved = every face shows one colour, in any orientation.
+function isSolved(state) {
+  const colorByNormal = new Map();
+  for (const s of state) {
+    const key = s.n.join(',');
+    if (!colorByNormal.has(key)) colorByNormal.set(key, s.c);
+    else if (colorByNormal.get(key) !== s.c) return false;
+  }
+  return true;
+}
+
+function stateKey(state) {
+  return state.map((s) => `${s.p.join(',')}/${s.n.join(',')}=${s.c}`).sort().join(';');
+}
+
+// Parse one token. Returns a move {text, face, layers, q} or null if invalid for size N.
+function parseMove(token, N) {
+  const text = token.replace(/[’‘′`]/g, "'");
+  const m = /^(?:(\d*)([URFDLB])(w?)|(\d*)([urfdlb])|([MES])|([xyz]))(2'|2|'|)$/.exec(text);
+  if (!m) return null;
+  const [, outerNum, outer, wide, wideNum, lower, slice, rotation, suffix] = m;
+  const k = outerNum ? Number(outerNum) : null;
+  let face, layers;
+  if (outer && wide) {
+    // kRw: 2 <= k <= N-1 (bare Rw is k = 2)
+    const depth = k ?? 2;
+    if (depth < 2 || depth > N - 1) return null;
+    face = outer;
+    layers = range(1, depth);
+  } else if (outer) {
+    // kR: 1 <= k <= N-1
+    const layer = k ?? 1;
+    if (layer < 1 || layer > N - 1) return null;
+    face = outer;
+    layers = [layer];
+  } else if (lower) {
+    // r = Rw; a number in front of a lowercase move is invalid
+    if (wideNum || N < 3) return null;
+    face = lower.toUpperCase();
+    layers = range(1, 2);
+  } else if (slice) {
+    if (N % 2 === 0) return null;
+    face = SLICE_FACE[slice];
+    layers = range(2, N - 1);
+  } else {
+    face = ROTATION_FACE[rotation];
+    layers = range(1, N);
+  }
+  if (layers.length === 0) return null;
+  return { text, face, layers, q: SUFFIX_TURNS[suffix] };
+}
+
+// "//" starts a comment that runs to the end of the line.
+function stripComments(text) {
+  return text.replace(/\/\/.*$/gm, '');
+}
+
+// Parse a whitespace-separated move list with (groups) and (groups)N repeats, nestable.
+// Returns {moves, bad} (bad = first invalid token or null).
+function parseSequence(text, N) {
+  const fail = (token) => ({ moves: [], bad: token });
+  const stack = [[]]; // innermost open group last
+  for (const token of stripComments(text).match(/\)[^\s()]*|\(|[^\s()]+/g) ?? []) {
+    if (token === '(') {
+      stack.push([]);
+    } else if (token[0] === ')') {
+      const closing = /^\)([1-9]\d*)?$/.exec(token);
+      if (!closing || stack.length === 1) return fail(token);
+      const group = stack.pop();
+      for (let i = 0; i < Number(closing[1] ?? 1); i++) stack[stack.length - 1].push(...group);
+    } else {
+      const move = parseMove(token, N);
+      if (!move) return fail(token);
+      stack[stack.length - 1].push(move);
+    }
+  }
+  if (stack.length > 1) return fail('(');
+  return { moves: stack[0], bad: null };
+}
+
+// Parse a solution: each line may start with "label:". Returns {phases, bad, line}.
+function parseSolution(text, N) {
+  const phases = [];
+  const lines = text.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const line = stripComments(lines[i]).trim();
+    if (!line) continue;
+    const labelled = /^([^:]+):(.*)$/.exec(line);
+    const body = labelled ? labelled[2] : line;
+    const { moves, bad } = parseSequence(body, N);
+    if (bad) return { phases: [], bad, line: i + 1 };
+    if (labelled) phases.push({ label: labelled[1].trim(), moves });
+    else if (phases.length === 0) phases.push({ label: null, moves });
+    else phases[phases.length - 1].moves.push(...moves);
+  }
+  return { phases, bad: null, line: 0 };
+}
+
+function scrambleLength(N) {
+  return N === 2 ? 11 : Math.max(25, 20 * (N - 2));
+}
+
+// Random-move scramble: no face twice in a row, no three consecutive moves on one axis.
+function generateScramble(N, rand = Math.random) {
+  const faces = Object.keys(FACES);
+  const maxDepth = Math.max(1, Math.floor(N / 2));
+  const suffixes = ['', "'", '2'];
+  const out = [];
+  const picked = [];
+  while (out.length < scrambleLength(N)) {
+    const face = faces[Math.floor(rand() * faces.length)];
+    const axis = FACES[face].axis;
+    const last = picked[picked.length - 1];
+    const prev = picked[picked.length - 2];
+    if (last && last.face === face) continue;
+    if (last && prev && last.axis === axis && prev.axis === axis) continue;
+    const depth = 1 + Math.floor(rand() * maxDepth);
+    const base = depth === 1 ? face : depth === 2 ? `${face}w` : `${depth}${face}w`;
+    out.push(base + suffixes[Math.floor(rand() * suffixes.length)]);
+    picked.push({ face, axis });
+  }
+  return out.join(' ');
+}
+
+// Facelet string: 6·N² home-face letters, faces in FACE_ORDER, each N×N row-major
+// as seen from outside. U has F at the bottom edge, D has F at the top edge, and
+// the side faces have U at the top edge. (row, col) below are doubled offsets from
+// the face's top-left corner.
+const FACELET_GRID = {
+  U: ([x, , z], m) => [z + m, x + m],
+  D: ([x, , z], m) => [m - z, x + m],
+  F: ([x, y], m) => [m - y, x + m],
+  B: ([x, y], m) => [m - y, m - x],
+  R: ([, y, z], m) => [m - y, m - z],
+  L: ([, y, z], m) => [m - y, z + m],
+};
+
+function toFacelets(state, N) {
+  const m = N - 1;
+  const out = new Array(6 * N * N);
+  for (const s of state) {
+    const axis = s.n.findIndex((v) => v !== 0);
+    const face = FACE_ORDER.find((f) => FACES[f].axis === axis && FACES[f].sign === s.n[axis]);
+    const [row, col] = FACELET_GRID[face](s.p, m).map((v) => v / 2);
+    out[FACE_ORDER.indexOf(face) * N * N + row * N + col] = FACE_ORDER[s.c];
+  }
+  return out.join('');
+}
+// ==== CUBE LOGIC END ====
+
+// ---------------------------------------------------------------- rendering
+
+const N = 3;
+const COLORS = { U: 0xf2f2ee, R: 0xc8101e, F: 0x00a651, D: 0xffd500, L: 0xff6a00, B: 0x0a4fd6 };
+const CUBIE = 0.97;
+
+const stage = document.getElementById('stage');
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+stage.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(renderer), 0.04).texture;
+
+const camera = new THREE.PerspectiveCamera(32, window.innerWidth / window.innerHeight, 0.1, 200);
+camera.position.set(1, 0.92, 1.3).normalize().multiplyScalar(4.3 * N);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.enablePan = false;
+controls.minDistance = 1.6 * N;
+controls.maxDistance = 7 * N;
+
+scene.add(new THREE.HemisphereLight(0xdfe7ff, 0x0b0b0e, 0.35));
+const key = new THREE.DirectionalLight(0xffffff, 1.5);
+key.position.set(N * 1.2, N * 3, N * 1.6);
+key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048);
+key.shadow.camera.left = key.shadow.camera.bottom = -N * 1.5;
+key.shadow.camera.right = key.shadow.camera.top = N * 1.5;
+key.shadow.camera.near = 0.5;
+key.shadow.camera.far = N * 10;
+key.shadow.radius = 6;
+key.shadow.bias = -0.0005;
+scene.add(key);
+const rim = new THREE.DirectionalLight(0x9db8ff, 0.6);
+rim.position.set(-N * 2, N * 1.2, -N * 2);
+scene.add(rim);
+
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(N * 12, N * 12), new THREE.ShadowMaterial({ opacity: 0.38 }));
+ground.rotation.x = -Math.PI / 2;
+ground.position.y = -N / 2 - 0.55;
+ground.receiveShadow = true;
+scene.add(ground);
+
+const bodyMaterial = new THREE.MeshPhysicalMaterial({
+  color: 0x0c0c0e, roughness: 0.32, metalness: 0, clearcoat: 0.7, clearcoatRoughness: 0.22, envMapIntensity: 0.35,
+});
+const stickerMaterials = FACE_ORDER.map((f) => new THREE.MeshPhysicalMaterial({
+  color: COLORS[f], roughness: 0.3, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.12, envMapIntensity: 0.45,
+}));
+
+function roundedRectShape(size, radius) {
+  const s = size / 2;
+  const shape = new THREE.Shape();
+  shape.moveTo(-s + radius, -s);
+  shape.lineTo(s - radius, -s);
+  shape.quadraticCurveTo(s, -s, s, -s + radius);
+  shape.lineTo(s, s - radius);
+  shape.quadraticCurveTo(s, s, s - radius, s);
+  shape.lineTo(-s + radius, s);
+  shape.quadraticCurveTo(-s, s, -s, s - radius);
+  shape.lineTo(-s, -s + radius);
+  shape.quadraticCurveTo(-s, -s, -s + radius, -s);
+  return shape;
+}
+
+const bodyGeometry = new RoundedBoxGeometry(CUBIE, CUBIE, CUBIE, 4, 0.1);
+const stickerGeometry = new THREE.ExtrudeGeometry(roundedRectShape(0.8, 0.14), {
+  depth: 0.008, bevelEnabled: true, bevelThickness: 0.008, bevelSize: 0.012, bevelSegments: 3, curveSegments: 10,
+});
+
+const cubeRoot = new THREE.Group();
+scene.add(cubeRoot);
+const pivot = new THREE.Group();
+cubeRoot.add(pivot);
+
+const cubies = [];               // {mesh, coord:[x,y,z], home:Vector3}
+const stickerMeshes = new Map(); // "x,y,z|nx,ny,nz" -> mesh
+const Z = new THREE.Vector3(0, 0, 1);
+for (let x = -(N - 1); x <= N - 1; x += 2) {
+  for (let y = -(N - 1); y <= N - 1; y += 2) {
+    for (let z = -(N - 1); z <= N - 1; z += 2) {
+      const coord = [x, y, z];
+      const mesh = new THREE.Mesh(bodyGeometry, bodyMaterial);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      const home = new THREE.Vector3(x / 2, y / 2, z / 2);
+      mesh.position.copy(home);
+      for (let axis = 0; axis < 3; axis++) {
+        for (const sign of [1, -1]) {
+          if (coord[axis] !== sign * (N - 1)) continue;
+          const n = [0, 0, 0];
+          n[axis] = sign;
+          const sticker = new THREE.Mesh(stickerGeometry, stickerMaterials[0]);
+          const normal = new THREE.Vector3(...n);
+          sticker.quaternion.setFromUnitVectors(Z, normal);
+          sticker.position.copy(normal).multiplyScalar(CUBIE / 2 - 0.004);
+          sticker.castShadow = false;
+          mesh.add(sticker);
+          stickerMeshes.set(`${coord.join(',')}|${n.join(',')}`, sticker);
+        }
+      }
+      cubeRoot.add(mesh);
+      cubies.push({ mesh, coord, home });
+    }
+  }
+}
+
+function paint(state) {
+  for (const s of state) stickerMeshes.get(`${s.p.join(',')}|${s.n.join(',')}`).material = stickerMaterials[s.c];
+}
+
+// ---------------------------------------------------------------- playback
+
+let scramble = [];     // scramble moves
+let solutions = [];    // each solution is an array of phases {label, moves}
+let moves = [];        // full history: scramble then every solution
+let states = [];       // states[i] = state after the first i moves
+let pos = 0;
+let playing = false;
+let anim = null;       // {move, to, start, duration, axis, angle, members}
+let moveEls = [];
+
+const AXES = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1)];
+const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+
+function turnDuration(move) {
+  const base = 1000 / Number(speedInput.value);
+  return Math.abs(move.q) === 2 ? base * 1.45 : base;
+}
+
+function startTurn(dir) {
+  finishTurn();
+  const to = pos + dir;
+  if (to < 0 || to > moves.length) return false;
+  const move = dir > 0 ? moves[pos] : invertMove(moves[pos - 1]);
+  const { axis } = FACES[move.face];
+  const members = cubies.filter((c) => move.layers.includes(layerOf(c.coord[axis], move.face, N)));
+  pivot.quaternion.identity();
+  for (const c of members) pivot.attach(c.mesh);
+  anim = { to, start: performance.now(), duration: turnDuration(move), axis: AXES[axis], angle: (moveTurns(move) * Math.PI) / 2, members };
+  pos = to;
+  updateUI();
+  return true;
+}
+
+function finishTurn() {
+  if (!anim) return;
+  for (const c of anim.members) {
+    cubeRoot.attach(c.mesh);
+    c.mesh.position.copy(c.home);
+    c.mesh.quaternion.identity();
+  }
+  pivot.quaternion.identity();
+  anim = null;
+  paint(states[pos]);
+}
+
+function jumpTo(p) {
+  finishTurn();
+  pos = Math.max(0, Math.min(moves.length, p));
+  paint(states[pos]);
+  updateUI();
+}
+
+function setPlaying(on) {
+  playing = on && moves.length > 0;
+  if (playing && pos >= moves.length && !anim) jumpTo(scramble.length < moves.length ? scramble.length : 0);
+  if (playing && !anim) startTurn(1);
+  updateUI();
+}
+
+function step(dir) {
+  playing = false;
+  startTurn(dir);
+  updateUI();
+}
+
+function frame(now) {
+  if (anim) {
+    const t = Math.min(1, (now - anim.start) / anim.duration);
+    pivot.setRotationFromAxisAngle(anim.axis, anim.angle * ease(t));
+    if (t >= 1) {
+      finishTurn();
+      if (playing && !(pos < moves.length && startTurn(1))) playing = false;
+      updateUI();
+    }
+  }
+  controls.update();
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+
+// ---------------------------------------------------------------- UI
+
+const $ = (id) => document.getElementById(id);
+const scrambleInput = $('scrambleInput');
+const solutionInput = $('solutionInput');
+const speedInput = $('speed');
+const scrubber = $('scrubber');
+const errorEl = $('error');
+const EMPTY_PANEL = '<div class="empty">Paste a scramble and press Apply, then paste a solution and press Load. Or Generate a scramble.</div>';
+$('seqBody').innerHTML = EMPTY_PANEL;
+$('sizeLabel').textContent = `${N}×${N}×${N} · scramble and solution playback`;
+
+function setFill(input) {
+  const span = Number(input.max) - Number(input.min);
+  input.style.setProperty('--fill', `${span > 0 ? ((input.value - input.min) / span) * 100 : 0}%`);
+}
+
+function rebuildStates() {
+  states = [solvedState(N)];
+  for (const m of moves) states.push(applyMove(states[states.length - 1], m, N));
+  scrubber.max = String(moves.length);
+}
+
+// Apply: new history = the scramble, cube snaps to its end.
+function applyScramble() {
+  const scr = parseSequence(scrambleInput.value, N);
+  if (scr.bad) { errorEl.textContent = `Invalid move "${scr.bad}" in scramble.`; return; }
+  errorEl.textContent = '';
+  playing = false;
+  finishTurn();
+  scramble = scr.moves;
+  solutions = [];
+  moves = [...scramble];
+  rebuildStates();
+  renderSequence();
+  jumpTo(moves.length);
+}
+
+// Cut the history at the playhead: keep the first pos moves, trimming the sections to match.
+function cutAtPos() {
+  let left = Math.max(0, pos - scramble.length);
+  scramble = scramble.slice(0, pos);
+  solutions = solutions
+    .map((phases) => phases
+      .map((ph) => {
+        const kept = { ...ph, moves: ph.moves.slice(0, left) };
+        left -= kept.moves.length;
+        return kept;
+      })
+      .filter((ph) => ph.moves.length > 0))
+    .filter((phases) => phases.length > 0);
+}
+
+// Load: cut the history at the playhead, append the solution there.
+function load() {
+  const sol = parseSolution(solutionInput.value, N);
+  if (sol.bad) { errorEl.textContent = `Invalid move "${sol.bad}" in solution, line ${sol.line}.`; return; }
+  errorEl.textContent = '';
+  playing = false;
+  finishTurn();
+  cutAtPos();
+  const added = sol.phases.filter((ph) => ph.moves.length > 0);
+  if (added.length) solutions.push(added);
+  moves = [...scramble, ...solutions.flat().flatMap((ph) => ph.moves)];
+  rebuildStates();
+  renderSequence();
+  jumpTo(pos);
+}
+
+// A manual move (pad or keyboard): stop playback, cut at the playhead, append and animate it.
+// Consecutive manual moves share one section: a single phase flagged `manual`.
+function manualMove(base, suffix) {
+  const move = parseMove(base + suffix, N);
+  if (!move) return;
+  playing = false;
+  finishTurn();
+  cutAtPos();
+  const last = solutions[solutions.length - 1];
+  if (last && last[0].manual) last[0].moves.push(move);
+  else solutions.push([{ label: null, manual: true, moves: [move] }]);
+  moves = [...scramble, ...solutions.flat().flatMap((ph) => ph.moves)];
+  states = states.slice(0, pos + 1);
+  states.push(applyMove(states[pos], move, N));
+  scrubber.max = String(moves.length);
+  renderSequence();
+  startTurn(1);
+}
+
+function resetAll() {
+  playing = false;
+  finishTurn();
+  scramble = [];
+  solutions = [];
+  moves = [];
+  rebuildStates();
+  renderSequence();
+  jumpTo(0);
+}
+
+function moveSpan(move, index) {
+  const el = document.createElement('span');
+  el.className = 'mv';
+  el.textContent = move.text;
+  el.dataset.i = String(index);
+  moveEls.push(el);
+  return el;
+}
+
+function renderSequence() {
+  const body = $('seqBody');
+  body.replaceChildren();
+  moveEls = [];
+  $('seqTotal').textContent = moves.length ? `${moves.length} moves` : '';
+  if (!moves.length) {
+    body.innerHTML = EMPTY_PANEL;
+    return;
+  }
+  const section = (title, count) => {
+    const el = document.createElement('div');
+    el.className = 'section';
+    el.innerHTML = `<div class="section-title"><span>${title}</span><span class="count">${count}</span></div>`;
+    body.appendChild(el);
+    return el;
+  };
+  let index = 0;
+  const scrEl = section('Scramble', scramble.length);
+  const scrList = document.createElement('div');
+  scrList.className = 'moves';
+  scrList.style.padding = '0 6px';
+  for (const m of scramble) scrList.appendChild(moveSpan(m, index++));
+  if (!scramble.length) scrList.innerHTML = '<span class="empty" style="padding:2px 0">none</span>';
+  scrEl.appendChild(scrList);
+
+  let solutionNo = 0;
+  solutions.forEach((phases) => {
+    const solEl = section(phases[0].manual ? 'Manual' : `Solution ${++solutionNo}`, phases.reduce((c, ph) => c + ph.moves.length, 0));
+    for (const ph of phases) {
+      const wrap = document.createElement('div');
+      wrap.className = ph.label === null ? '' : 'phase';
+      wrap.dataset.from = String(index);
+      if (ph.label !== null) {
+        const head = document.createElement('div');
+        head.className = 'phase-title';
+        const name = document.createElement('span');
+        name.textContent = ph.label;
+        const count = document.createElement('span');
+        count.className = 'count';
+        count.textContent = String(ph.moves.length);
+        head.append(name, count);
+        wrap.appendChild(head);
+      } else {
+        wrap.style.padding = '0 6px';
+      }
+      const list = document.createElement('div');
+      list.className = 'moves';
+      for (const m of ph.moves) list.appendChild(moveSpan(m, index++));
+      wrap.dataset.to = String(index);
+      wrap.appendChild(list);
+      solEl.appendChild(wrap);
+    }
+  });
+}
+
+let lastCurrent = -1;
+function updateUI() {
+  const total = moves.length;
+  scrubber.value = String(pos);
+  scrubber.disabled = total === 0;
+  setFill(scrubber);
+  $('playIcon').innerHTML = playing ? '<path d="M3 2h4v12H3zM9 2h4v12H9z"/>' : '<path d="M4 2l10 6-10 6z"/>';
+  $('backBtn').disabled = $('startBtn').disabled = pos === 0;
+  $('fwdBtn').disabled = $('endBtn').disabled = pos >= total;
+  $('playBtn').disabled = total === 0;
+
+  const posLabel = $('posLabel');
+  if (!total) posLabel.textContent = '—';
+  else if (pos < scramble.length) posLabel.textContent = `scramble ${pos}/${scramble.length}`;
+  else posLabel.textContent = `solution ${pos - scramble.length}/${total - scramble.length}`;
+
+  const status = $('status');
+  if (total > 0 && pos === total && !anim) {
+    const solved = isSolved(states[pos]);
+    status.textContent = solved ? 'Solved ✓' : 'Not solved ✗';
+    status.className = solved ? 'ok' : 'bad';
+  } else {
+    status.textContent = '';
+    status.className = '';
+  }
+
+  const current = pos - 1;
+  moveEls.forEach((el, i) => {
+    el.classList.toggle('done', i < pos);
+    el.classList.toggle('current', i === current);
+  });
+  document.querySelectorAll('#seqBody .phase').forEach((ph) => {
+    ph.classList.toggle('active', current >= Number(ph.dataset.from) && current < Number(ph.dataset.to));
+  });
+  if (current !== lastCurrent && moveEls[current]) moveEls[current].scrollIntoView({ block: 'nearest' });
+  lastCurrent = current;
+  updateExpMarker();
+}
+
+$('seqBody').addEventListener('click', (e) => {
+  const el = e.target.closest('.mv');
+  if (!el) return;
+  playing = false;
+  jumpTo(Number(el.dataset.i) + 1);
+});
+$('movePad').addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-move]');
+  if (btn) manualMove(btn.dataset.move, e.shiftKey ? "'" : e.altKey ? '2' : '');
+});
+$('applyBtn').addEventListener('click', applyScramble);
+$('loadBtn').addEventListener('click', load);
+$('resetBtn').addEventListener('click', resetAll);
+$('generateBtn').addEventListener('click', () => {
+  scrambleInput.value = generateScramble(N);
+  solutionInput.value = '';
+  applyScramble();
+});
+$('copyBtn').addEventListener('click', async () => {
+  const btn = $('copyBtn');
+  try {
+    await navigator.clipboard.writeText(scrambleInput.value.trim());
+    btn.textContent = 'Copied';
+  } catch (err) {
+    btn.textContent = 'Copy failed';
+  }
+  setTimeout(() => { btn.textContent = 'Copy'; }, 1200);
+});
+$('playBtn').addEventListener('click', () => setPlaying(!playing));
+$('fwdBtn').addEventListener('click', () => step(1));
+$('backBtn').addEventListener('click', () => step(-1));
+$('startBtn').addEventListener('click', () => { playing = false; jumpTo(0); });
+$('endBtn').addEventListener('click', () => { playing = false; jumpTo(moves.length); });
+scrubber.addEventListener('input', () => { playing = false; jumpTo(Number(scrubber.value)); });
+speedInput.addEventListener('input', () => {
+  $('speedLabel').textContent = `${Number(speedInput.value).toFixed(2).replace(/\.?0+$/, '')}×/s`;
+  setFill(speedInput);
+});
+speedInput.dispatchEvent(new Event('input'));
+
+// ---------------------------------------------------------------- experiments
+
+const EXP_MAX = 5;
+const EXP_COLORS = ['#7fb2ff', '#f5b85c', '#f28dcb', '#5cd6c8', '#b79cff'];
+let exps = [];                            // loaded experiments in load order: {name, color, experiment, rows}; a row is {a, index, final, best, n, ok}
+let exp = null;                           // the focused experiment (one of exps), shown in the detail
+let expSort = { key: 'final', dir: -1 };
+let expSel = null;                        // the selected row, of any loaded experiment
+let expPair = [null, null];               // head-to-head A and B (members of exps)
+const fmt = (x) => x.toFixed(3);
+
+function elem(tag, className, text) {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  if (text !== undefined) el.textContent = text;
+  return el;
+}
+
+function setTab(experiments) {
+  $('sequence').classList.toggle('exp', experiments);
+  $('tabSeq').classList.toggle('active', !experiments);
+  $('tabExp').classList.toggle('active', experiments);
+  $('seqBody').hidden = experiments;
+  $('expBody').hidden = !experiments;
+}
+
+// Replay an attempt with the JS logic: true when it lands on the facelets Python wrote as `final`.
+function crossCheck(a) {
+  const scr = parseSequence(a.scramble, N);
+  const sol = parseSequence(a.moves.join(' '), N);
+  if (scr.bad !== null || sol.bad !== null) return false;
+  return toFacelets(applyMoves(solvedState(N), [...scr.moves, ...sol.moves], N), N) === a.final;
+}
+
+// Adds the file to `exps` and focuses it; returns an error message instead when the file is rejected.
+function loadExperiment(text, name) {
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return `${name} is not valid JSON.`;
+  }
+  if (data?.format !== 'cube-experiment/1') {
+    return `${name}: unsupported format "${data?.format}", expected "cube-experiment/1".`;
+  }
+  const size = data.experiment?.size;
+  if (size !== N) {
+    return `${name} is for a cube of size ${size}; this viewer shows a ${N}×${N}×${N}.`;
+  }
+  const rows = data.attempts.map((a) => ({
+    a, index: a.index, final: a.scores[a.scores.length - 1], best: Math.max(...a.scores), n: a.moves.length, ok: crossCheck(a),
+  }));
+  const color = EXP_COLORS.find((c) => !exps.some((x) => x.color === c));
+  exp = { name, color, experiment: data.experiment, rows };
+  exps.push(exp);
+  return null;
+}
+
+function removeExperiment(x) {
+  exps = exps.filter((y) => y !== x);
+  if (expSel && x.rows.includes(expSel)) {
+    expSel = null;
+    $('expAttempt').hidden = true;
+  }
+  if (exp === x) exp = exps[0] ?? null;
+  renderExperiments();
+}
+
+// Chips, the comparison (2 or more loaded) and the focused experiment's detail.
+function renderExperiments() {
+  $('expChips').replaceChildren(...exps.map((x, i) => {
+    const chip = elem('span', `exp-chip${x === exp ? ' focused' : ''}`);
+    chip.dataset.i = String(i);
+    const focus = elem('button', 'exp-chip-focus');
+    focus.type = 'button';
+    focus.title = `Show ${x.name}`;
+    const dot = elem('span', 'exp-dot');
+    dot.style.background = x.color;
+    focus.append(dot, elem('span', '', `${x.name} · ${x.experiment.algorithm}`));
+    const remove = elem('button', 'exp-chip-x', '×');
+    remove.type = 'button';
+    remove.title = `Remove ${x.name}`;
+    chip.append(focus, remove);
+    return chip;
+  }));
+  $('expName').textContent = exp ? exp.name : 'or drop a results JSON on the page';
+  $('expCompare').hidden = exps.length < 2;
+  if (exps.length >= 2) renderCompare();
+  $('expContent').hidden = !exp;
+  if (exp) renderExperiment();
+}
+
+// Linear-interpolation quantile of an ascending array.
+function quantile(sorted, p) {
+  const at = (sorted.length - 1) * p, lo = Math.floor(at);
+  return lo + 1 < sorted.length ? sorted[lo] + (sorted[lo + 1] - sorted[lo]) * (at - lo) : sorted[lo];
+}
+
+function renderCompare() {
+  const sortedFinals = exps.map((x) => x.rows.map((r) => r.final).sort((p, q) => p - q));
+
+  // Comparison table
+  const head = elem('tr');
+  head.append(...['Algorithm', 'N', 'Mean', 'Med', 'Best', 'Worst', 'Moves', '✗'].map((h) => elem('th', '', h)));
+  head.lastChild.title = 'Cross-check mismatches';
+  head.children[1].title = 'Attempts';
+  head.children[3].title = 'Median';
+  head.children[6].title = 'Mean moves used';
+  $('expCmp').replaceChildren(head, ...exps.map((x, i) => {
+    const f = sortedFinals[i], k = f.length;
+    const tr = elem('tr');
+    tr.style.color = x.color;
+    const cells = k
+      ? [fmt(f.reduce((s, v) => s + v, 0) / k), fmt(quantile(f, 0.5)), fmt(f[k - 1]), fmt(f[0]), (x.rows.reduce((s, r) => s + r.n, 0) / k).toFixed(1)]
+      : ['–', '–', '–', '–', '–'];
+    const alg = elem('td', '', x.experiment.algorithm);
+    alg.title = x.name;
+    tr.append(alg, elem('td', '', String(k)), ...cells.map((c) => elem('td', '', c)), elem('td', '', String(x.rows.filter((r) => !r.ok).length)));
+    return tr;
+  }));
+
+  // Box plots on a shared axis
+  const all = sortedFinals.flat();
+  const lo = Math.min(...all), hi = Math.max(...all);
+  const sx = (v) => 6 + (hi > lo ? ((v - lo) / (hi - lo)) * 288 : 144);
+  const rowH = 18;
+  const boxes = $('expBoxes');
+  boxes.setAttribute('viewBox', `0 0 300 ${exps.length * rowH + 4}`);
+  boxes.innerHTML = exps.map((x, i) => {
+    const f = sortedFinals[i];
+    if (!f.length) return '';
+    const [mn, q1, md, q3, mx] = [0, 0.25, 0.5, 0.75, 1].map((p) => quantile(f, p));
+    const y = 2 + i * rowH + rowH / 2;
+    const c = x.color;
+    return `<g data-i="${i}"><title>${x.experiment.algorithm}: min ${fmt(mn)} · q1 ${fmt(q1)} · median ${fmt(md)} · q3 ${fmt(q3)} · max ${fmt(mx)}</title>`
+      + `<line x1="${sx(mn)}" x2="${sx(mx)}" y1="${y}" y2="${y}" stroke="${c}" stroke-width="1"/>`
+      + `<line x1="${sx(mn)}" x2="${sx(mn)}" y1="${y - 4}" y2="${y + 4}" stroke="${c}"/><line x1="${sx(mx)}" x2="${sx(mx)}" y1="${y - 4}" y2="${y + 4}" stroke="${c}"/>`
+      + `<rect x="${sx(q1)}" y="${y - 6}" width="${Math.max(1, sx(q3) - sx(q1))}" height="12" fill="${c}" fill-opacity="0.25" stroke="${c}"/>`
+      + `<line x1="${sx(md)}" x2="${sx(md)}" y1="${y - 6}" y2="${y + 6}" stroke="${c}" stroke-width="2"/></g>`;
+  }).join('');
+  $('expBoxMin').textContent = all.length ? fmt(lo) : '';
+  $('expBoxMax').textContent = all.length ? fmt(hi) : '';
+
+  // Mean score per move; a finished attempt keeps its final score.
+  const L = Math.max(0, ...exps.flatMap((x) => x.rows.map((r) => r.n)));
+  const means = exps.map((x) => Array.from({ length: L + 1 }, (_, m) => x.rows.reduce((s, r) => s + r.a.scores[Math.min(m, r.n)], 0) / x.rows.length));
+  const flat = means.flat().filter((v) => !Number.isNaN(v));
+  const mlo = Math.min(...flat), mhi = Math.max(...flat);
+  $('expMeans').innerHTML = means.map((ms, i) => {
+    if (!exps[i].rows.length) return '';
+    const pts = ms.map((v, m) => `${6 + (L ? (m / L) * 288 : 0)},${84 - (mhi > mlo ? ((v - mlo) / (mhi - mlo)) * 78 : 39)}`).join(' ');
+    return `<polyline points="${pts}" stroke="${exps[i].color}" data-means="${ms.map(fmt).join(' ')}"><title>${exps[i].experiment.algorithm}</title></polyline>`;
+  }).join('');
+  $('expMeansRange').textContent = flat.length ? `${fmt(mlo)} – ${fmt(mhi)}` : '';
+  $('expMeansMax').textContent = `move ${L}`;
+  $('expLegend').replaceChildren(...exps.map((x) => {
+    const item = elem('span', '', x.experiment.algorithm);
+    const dot = elem('span', 'exp-dot');
+    dot.style.background = x.color;
+    item.prepend(dot);
+    return item;
+  }));
+
+  // Head-to-head pickers: keep the choice while both are loaded, else the first two.
+  if (!exps.includes(expPair[0]) || !exps.includes(expPair[1])) expPair = [exps[0], exps[1]];
+  for (const [id, x] of [['expA', expPair[0]], ['expB', expPair[1]]]) {
+    $(id).replaceChildren(...exps.map((y, i) => {
+      const o = elem('option', '', `${y.experiment.algorithm} (${y.name})`);
+      o.value = String(i);
+      o.selected = y === x;
+      return o;
+    }));
+  }
+  renderHeadToHead();
+}
+
+function renderHeadToHead() {
+  const [A, B] = expPair;
+  const byIndex = new Map(B.rows.map((r) => [r.index, r]));
+  const pairs = A.rows.flatMap((ra) => {
+    const rb = byIndex.get(ra.index);
+    return rb && rb.a.scramble === ra.a.scramble ? [[ra, rb]] : [];
+  });
+  const stats = $('expH2HStats'), top = $('expTop');
+  if (!pairs.length) {
+    $('expPairs').textContent = `No attempts match: ${A.experiment.algorithm} and ${B.experiment.algorithm} share no attempt with the same index and scramble.`;
+    stats.replaceChildren();
+    top.replaceChildren();
+    return;
+  }
+  $('expPairs').textContent = `${pairs.length} pair${pairs.length === 1 ? '' : 's'} matched (same index and scramble)`;
+  const diffs = pairs.map(([ra, rb]) => ra.final - rb.final);
+  const counts = [['A wins', diffs.filter((d) => d > 0).length], ['Ties', diffs.filter((d) => d === 0).length], ['B wins', diffs.filter((d) => d < 0).length]];
+  stats.replaceChildren(...counts.map(([label, v]) => {
+    const box = elem('div', '', String(v));
+    box.dataset.stat = label.toLowerCase().replace(' ', '-');
+    box.prepend(elem('span', '', label));
+    return box;
+  }));
+  const mean = elem('div', '', fmt(diffs.reduce((s, d) => s + d, 0) / diffs.length));
+  mean.dataset.stat = 'mean-diff';
+  mean.prepend(elem('span', '', 'Mean A−B'));
+  stats.append(mean);
+
+  const largest = pairs.map((p, i) => [p, diffs[i]]).sort((p, q) => Math.abs(q[1]) - Math.abs(p[1]) || p[0][0].index - q[0][0].index).slice(0, 10);
+  top.replaceChildren(...['#', 'A', 'B', 'A−B'].map((h) => elem('span', 'head', h)), ...largest.flatMap(([[ra, rb], d]) => {
+    const side = (x, r, s) => {
+      const b = elem('button', '', fmt(r.final));
+      b.type = 'button';
+      b.style.color = x.color;
+      b.dataset.side = s;
+      b.dataset.index = String(r.index);
+      b.title = `Select ${x.experiment.algorithm} attempt ${r.index}`;
+      return b;
+    };
+    return [elem('span', '', String(ra.index)), side(A, ra, 'a'), side(B, rb, 'b'), elem('span', '', (d > 0 ? '+' : '') + fmt(d))];
+  }));
+}
+
+function renderExperiment() {
+  const e = exp.experiment;
+  $('expContent').hidden = false;
+  $('expAttempt').hidden = !expSel;
+  const meta = [['Algorithm', e.algorithm], ['Score', e.score], ['Attempts', e.attempts], ['Move limit', e.move_limit], ['Start', e.start], ['Seed', e.seed], ['Timestamp', e.timestamp]];
+  const dl = $('expMeta');
+  dl.replaceChildren(...meta.flatMap(([k, v]) => [elem('dt', '', k), elem('dd', '', String(v))]));
+  const mismatches = exp.rows.filter((r) => !r.ok).length;
+  const cross = elem('dd');
+  cross.id = 'expCross';
+  cross.appendChild(mismatches
+    ? elem('span', 'badge', `${mismatches} mismatch${mismatches === 1 ? '' : 'es'}: Python/JS disagree`)
+    : elem('span', 'badge ok', `0 mismatches (${exp.rows.length} replayed)`));
+  dl.append(elem('dt', '', 'Cross-check'), cross);
+
+  const finals = exp.rows.map((r) => r.final).sort((x, y) => x - y);
+  const k = finals.length;
+  const stats = k
+    ? [['Mean', finals.reduce((s, v) => s + v, 0) / k], ['Median', k % 2 ? finals[(k - 1) / 2] : (finals[k / 2 - 1] + finals[k / 2]) / 2], ['Best', finals[k - 1]], ['Worst', finals[0]]]
+    : [];
+  $('expStats').replaceChildren(...stats.map(([label, v]) => {
+    const box = elem('div', '', fmt(v));
+    box.dataset.stat = label.toLowerCase();
+    box.prepend(elem('span', '', label));
+    return box;
+  }));
+  if (!k) $('expStats').replaceChildren(elem('div', '', 'No attempts in this file.'));
+
+  // Histogram of final scores: equal-width bins between worst and best.
+  const hist = $('expHist');
+  const lo = finals[0], hi = finals[k - 1];
+  const bins = hi > lo ? 20 : 1;
+  const counts = new Array(bins).fill(0);
+  for (const v of finals) counts[Math.min(bins - 1, Math.floor(((v - lo) / (hi - lo || 1)) * bins))]++;
+  const peak = Math.max(...counts);
+  const w = 300 / bins;
+  hist.innerHTML = k ? counts.map((c, i) => `<rect x="${i * w + 0.5}" y="${60 - (c / peak) * 58}" width="${w - 1}" height="${(c / peak) * 58}"><title>${c}</title></rect>`).join('') : '';
+  $('expHistMin').textContent = k ? fmt(lo) : '';
+  $('expHistMax').textContent = k ? fmt(hi) : '';
+  renderRows();
+}
+
+function renderRows() {
+  const { key, dir } = expSort;
+  document.querySelectorAll('#expHead button').forEach((b) => {
+    b.classList.toggle('sorted', b.dataset.key === key);
+    b.classList.toggle('asc', dir > 0);
+  });
+  const sorted = [...exp.rows].sort((x, y) => (x[key] - y[key]) * dir || x.index - y.index);
+  $('expRows').replaceChildren(...sorted.map((r) => {
+    const row = elem('div', `exp-grid exp-row${r === expSel ? ' selected' : ''}`);
+    row.dataset.i = String(exp.rows.indexOf(r));
+    row.append(elem('span', '', String(r.index)), elem('span', '', fmt(r.final)), elem('span', '', fmt(r.best)), elem('span', '', String(r.n)));
+    row.appendChild(r.ok ? elem('span') : elem('span', 'badge', 'Python/JS disagree'));
+    return row;
+  }));
+}
+
+// The chart point for the score after i moves, in the 300×90 viewBox.
+function chartPoint(scores, i) {
+  const lo = Math.min(...scores), hi = Math.max(...scores);
+  const x = 6 + (scores.length > 1 ? (i / (scores.length - 1)) * 288 : 0);
+  const y = 84 - (hi > lo ? ((scores[i] - lo) / (hi - lo)) * 78 : 39);
+  return [x, y];
+}
+
+function selectAttempt(row) {
+  expSel = row;
+  const { a } = row;
+  document.querySelectorAll('#expRows .exp-row').forEach((el) => el.classList.toggle('selected', exp.rows[Number(el.dataset.i)] === row));
+  $('expAttempt').hidden = false;
+  $('expAttemptTitle').textContent = `${exps.length > 1 ? `${exp.experiment.algorithm} · ` : ''}Attempt ${a.index} · score over moves`;
+  $('expBadge').hidden = row.ok;
+  $('expBadge').textContent = 'Python/JS disagree';
+  const points = a.scores.map((_, i) => chartPoint(a.scores, i).join(',')).join(' ');
+  $('expChart').innerHTML = `<polyline class="line" points="${points}" style="stroke:${exp.color}"/><line class="mark-line" id="expMarkLine" y1="4" y2="86"/><circle class="mark" id="expMark" r="3.5"/>`;
+  scrambleInput.value = a.scramble;
+  solutionInput.value = a.moves.join(' ');
+  applyScramble();
+  if (!errorEl.textContent) load();
+  updateExpMarker();
+}
+
+// The marker follows the playhead; inside the scramble it sits at the start.
+function updateExpMarker() {
+  if (!expSel) return;
+  const { scores } = expSel.a;
+  const i = Math.max(0, Math.min(scores.length - 1, pos - scramble.length));
+  const [x, y] = chartPoint(scores, i);
+  const mark = $('expMark');
+  mark.setAttribute('cx', String(x));
+  mark.setAttribute('cy', String(y));
+  mark.dataset.i = String(i);
+  $('expMarkLine').setAttribute('x1', String(x));
+  $('expMarkLine').setAttribute('x2', String(x));
+  $('expPos').textContent = `move ${i}/${scores.length - 1} · score ${fmt(scores[i])}`;
+}
+
+// Each file is validated on its own; rejected files are listed and leave the loaded ones alone.
+async function openResults(files) {
+  setTab(true);
+  const errors = [];
+  for (const file of files) {
+    const err = exps.length >= EXP_MAX
+      ? `${file.name} not loaded: at most ${EXP_MAX} experiments at once; remove one first.`
+      : loadExperiment(await file.text(), file.name);
+    if (err) errors.push(err);
+  }
+  $('expError').textContent = errors.join('\n');
+  renderExperiments();
+}
+
+$('tabSeq').addEventListener('click', () => setTab(false));
+$('tabExp').addEventListener('click', () => setTab(true));
+$('expFile').addEventListener('change', (e) => {
+  const files = [...e.target.files];
+  e.target.value = '';
+  if (files.length) openResults(files);
+});
+$('expChips').addEventListener('click', (e) => {
+  const chip = e.target.closest('.exp-chip');
+  if (!chip) return;
+  const x = exps[Number(chip.dataset.i)];
+  if (e.target.closest('.exp-chip-x')) {
+    removeExperiment(x);
+  } else {
+    exp = x;
+    renderExperiments();
+  }
+});
+for (const [id, side] of [['expA', 0], ['expB', 1]]) {
+  $(id).addEventListener('change', (e) => {
+    expPair[side] = exps[Number(e.target.value)];
+    renderHeadToHead();
+  });
+}
+$('expTop').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-side]');
+  if (!b) return;
+  const x = expPair[b.dataset.side === 'a' ? 0 : 1];
+  exp = x;
+  renderExperiments();
+  selectAttempt(x.rows.find((r) => r.index === Number(b.dataset.index)));
+});
+$('expHead').addEventListener('click', (e) => {
+  const key = e.target.closest('button[data-key]')?.dataset.key;
+  if (!key) return;
+  expSort = { key, dir: key === expSort.key ? -expSort.dir : key === 'index' ? 1 : -1 };
+  renderRows();
+});
+$('expRows').addEventListener('click', (e) => {
+  const el = e.target.closest('.exp-row');
+  if (el) selectAttempt(exp.rows[Number(el.dataset.i)]);
+});
+// Only file drags are taken over, so dropping text into the textareas still works.
+const isFileDrag = (e) => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+window.addEventListener('dragover', (e) => { if (isFileDrag(e)) e.preventDefault(); });
+window.addEventListener('drop', (e) => {
+  if (!isFileDrag(e)) return;
+  e.preventDefault();
+  const files = [...e.dataTransfer.files];
+  if (files.length) openResults(files);
+});
+
+// "2" applies only to the next key press.
+let halfTurnNext = false;
+window.addEventListener('keydown', (e) => {
+  const half = halfTurnNext;
+  halfTurnNext = false;
+  const target = e.target;
+  if (target instanceof HTMLTextAreaElement || (target instanceof HTMLInputElement && target.type !== 'range')) return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === '2') { halfTurnNext = true; return; }
+  const letter = e.key.toLowerCase();
+  if (e.key.length === 1 && 'udlrfbmesxyz'.includes(letter)) {
+    e.preventDefault();
+    manualMove('xyz'.includes(letter) ? letter : letter.toUpperCase(), half ? '2' : e.shiftKey ? "'" : '');
+    return;
+  }
+  const actions = {
+    ' ': () => setPlaying(!playing),
+    ArrowRight: () => step(1),
+    ArrowLeft: () => step(-1),
+    Home: () => { playing = false; jumpTo(0); },
+    End: () => { playing = false; jumpTo(moves.length); },
+  };
+  const action = actions[e.key];
+  if (!action || !moves.length) return;
+  e.preventDefault();
+  action();
+});
+
+// A focused button would otherwise also "click" on Space keyup and toggle twice.
+window.addEventListener('keyup', (e) => {
+  if (e.key === ' ' && e.target instanceof HTMLButtonElement) e.preventDefault();
+});
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+states = [solvedState(N)];
+paint(states[0]);
+updateUI();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
